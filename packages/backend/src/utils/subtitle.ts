@@ -280,3 +280,22 @@ export function restoreCueDisplay(
   })
   return result
 }
+
+/**
+ * Fallback cues for voices that return audio but no word boundaries (e.g. Azure MAI-Voice):
+ * one cue per sentence, timed in proportion to its non-space length over the real duration.
+ */
+export function estimateCues(text: string, durationMs: number): SubtitleItem[] {
+  const sentences = (text.match(/[^。！？!?；;\n]+[。！？!?；;]*|[。！？!?；;]+/g) || [])
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const weight = (s: string) => s.replace(/\s+/g, '').length || 1
+  const total = sentences.reduce((n, s) => n + weight(s), 0)
+  if (!total || !(durationMs > 0)) return []
+  let acc = 0
+  return sentences.map((part) => {
+    const start = Math.round((acc / total) * durationMs)
+    acc += weight(part)
+    return { part, start, end: Math.round((acc / total) * durationMs) }
+  })
+}

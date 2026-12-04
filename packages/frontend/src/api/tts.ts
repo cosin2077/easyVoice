@@ -48,6 +48,13 @@ export type Voice = {
   Gender: string
   ContentCategories: string[]
   VoicePersonalities: string[]
+  /** Present when the server uses Azure Speech (TTS_PROVIDER=azure). */
+  LocalName?: string
+  DisplayName?: string
+  Locale?: string
+  StyleList?: string[]
+  VoiceType?: string
+  Status?: string
 }
 export interface Task {
   id: string

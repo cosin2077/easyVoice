@@ -202,3 +202,17 @@ describe('groupCues punctuation with closing quotes', () => {
     expect(z.map((c) => c.part)).toEqual(['“别急，我煮了姜汤。”', '她说。'])
   })
 })
+
+describe('estimateCues (voices without word boundaries)', () => {
+  const { estimateCues } = require('../src/utils/subtitle')
+  test('one cue per sentence, proportional to length, spanning the real duration', () => {
+    const cues = estimateCues('你好。今天天气很好！Hi', 1200)
+    expect(cues.map((c: any) => c.part)).toEqual(['你好。', '今天天气很好！', 'Hi'])
+    expect(cues[0]).toMatchObject({ start: 0, end: 300 }) // 3 of 12 chars
+    expect(cues[cues.length - 1].end).toBe(1200)
+  })
+  test('nothing to time', () => {
+    expect(estimateCues('', 1000)).toEqual([])
+    expect(estimateCues('你好', 0)).toEqual([])
+  })
+})

@@ -157,6 +157,19 @@ export class AzureTransport implements SpeechTransport {
     return `Path:ssml\r\nX-RequestId:${requestId}\r\nX-Timestamp:${timestamp()}\r\nContent-Type:application/ssml+xml\r\n\r\n${ssml.trim()}`
   }
 
+  /** HTTPS origin of the same resource, for REST calls such as the voice catalog. */
+  restBaseUrl() {
+    if (this.opts.endpoint) {
+      const u = new URL(this.opts.endpoint)
+      return `${u.protocol === 'ws:' ? 'http:' : 'https:'}//${u.host}`
+    }
+    return `https://${this.opts.region}.tts.speech.microsoft.com`
+  }
+
+  restHeaders(): Record<string, string> {
+    return { 'Ocp-Apim-Subscription-Key': this.opts.key }
+  }
+
   describeStatus(status: number) {
     if (status === 401)
       return 'Azure Speech 认证失败：请检查 AZURE_SPEECH_KEY 与 AZURE_SPEECH_REGION 是否匹配'

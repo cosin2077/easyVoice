@@ -1,5 +1,11 @@
 import { test, expect } from 'vitest'
-import { friendlyVoiceName, friendlyDownloadLabel, formatTime } from '@/utils/format'
+import {
+  friendlyVoiceName,
+  friendlyDownloadLabel,
+  formatTime,
+  splitVoiceVariant,
+  voiceDisplayName,
+} from '@/utils/format'
 import { mapZHVoiceName } from '@/utils'
 import { Mp3DurationCounter } from '@/utils/mp3'
 
@@ -7,6 +13,15 @@ test('voice labels share one format across languages', () => {
   expect(friendlyVoiceName('zh-CN-XiaoxiaoNeural', 'Female', mapZHVoiceName('zh-CN-XiaoxiaoNeural'))).toBe('晓晓 · 女')
   expect(friendlyVoiceName('ja-JP-NanamiNeural', 'Female')).toBe('Nanami · 女')
   expect(friendlyVoiceName('en-US-AndrewMultilingualNeural', 'Male')).toBe('Andrew · 男 · 多语')
+})
+
+test('Azure HD / MAI voices get a readable label', () => {
+  const hd = 'zh-CN-Xiaoxiao:DragonHDLatestNeural'
+  expect(splitVoiceVariant(hd)).toEqual({ base: 'zh-CN-XiaoxiaoNeural', tag: 'HD' })
+  expect(friendlyVoiceName(hd, 'Female', voiceDisplayName(hd))).toBe('晓晓 · 女 · HD')
+  expect(friendlyVoiceName('en-US-Ava:DragonHDLatestNeural', 'Female')).toBe('Ava · 女 · HD')
+  expect(friendlyVoiceName('zh-CN-Bo:MAI-Voice-2-Flash', 'Male')).toBe('Bo · 男 · MAI')
+  expect(friendlyDownloadLabel('zh-CN-Xiaoxiao-DragonHDLatestNeural-你好世界-1792450424840.mp3')).toBe('晓晓 · HD · 你好世界')
 })
 
 test('download label: voice + snippet, no timestamp', () => {

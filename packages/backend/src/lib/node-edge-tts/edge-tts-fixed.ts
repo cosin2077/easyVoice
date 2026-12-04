@@ -7,7 +7,7 @@ import { EdgeTransport, newRequestId, parseFrame, SpeechTransport } from './tran
 import { Readable } from 'node:stream'
 import { ensureDir, escapeSSML } from '../../utils'
 import { Mp3FrameCounter } from '../../utils/mp3'
-import { alignCueText, restoreCueDisplay, ticksToMs, toSegmentDoc } from '../../utils/subtitle'
+import { alignCueText, estimateCues, restoreCueDisplay, ticksToMs, toSegmentDoc } from '../../utils/subtitle'
 import { toSpeechText } from '../../utils/numberSpeech'
 
 interface SubLine {
@@ -211,7 +211,9 @@ class EdgeTTS {
     }
     // `text` is what the user wrote; Edge got its spoken form (code-like digits spelled).
     const { spoken, spans } = toSpeechText(text)
-    const cues = restoreCueDisplay(alignCueText(spoken, subFile), spoken, spans)
+    // Some voices (Azure MAI-Voice) send no word boundaries: estimate per-sentence cues.
+    const timed = subFile.length ? subFile : estimateCues(spoken, durationMs)
+    const cues = restoreCueDisplay(alignCueText(spoken, timed), spoken, spans)
     await writeFile(subPath, JSON.stringify(toSegmentDoc(cues, durationMs), null, 2), {
       encoding: 'utf-8',
     })
