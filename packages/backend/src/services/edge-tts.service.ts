@@ -2,6 +2,7 @@ import fs from 'fs/promises'
 import { EdgeSchema } from '../schema/generate'
 import { EdgeTTS } from '../lib/node-edge-tts/edge-tts-fixed'
 import { readSegmentSubtitle, writeSrt } from './subtitle.service'
+import { getSpeechTransports } from './speechProvider'
 
 export async function runEdgeTTS({
   text,
@@ -23,6 +24,7 @@ export async function runEdgeTTS({
     rate,
     volume,
     timeout: 30_000,
+    transports: getSpeechTransports(),
   })
   if (outputType === 'file') {
     await tts.ttsPromise(text, { audioPath: output, outputType, subtitlePath })
@@ -56,7 +58,7 @@ export const generateSingleVoiceBuffer = async (
   params: Omit<EdgeSchema, 'useLLM'> & { output: string; subtitlePath?: string }
 ): Promise<Buffer> => {
   const buf = await runEdgeTTS({ ...params, outputType: 'buffer' })
-  if (!Buffer.isBuffer(buf) || !buf.length) throw new Error('Empty audio from Edge TTS')
+  if (!Buffer.isBuffer(buf) || !buf.length) throw new Error('Empty audio from TTS service')
   return buf
 }
 

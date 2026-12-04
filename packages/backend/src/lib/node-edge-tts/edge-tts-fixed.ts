@@ -1,22 +1,13 @@
-import { randomBytes } from 'node:crypto'
 import { createWriteStream, WriteStream } from 'node:fs'
 import { WebSocket } from 'ws'
 import { parse, resolve } from 'path'
 import { access, writeFile } from 'node:fs/promises'
 import { HttpsProxyAgent } from 'https-proxy-agent'
-import {
-  adjustClockSkew,
-  CHROMIUM_MAJOR_VERSION,
-  connectId,
-  generateMuid,
-  generateSecMsGecToken,
-  SEC_MS_GEC_VERSION,
-  TRUSTED_CLIENT_TOKEN,
-} from './drm'
+import { EdgeTransport, newRequestId, parseFrame, SpeechTransport } from './transport'
 import { Readable } from 'node:stream'
 import { ensureDir, escapeSSML } from '../../utils'
 import { Mp3FrameCounter } from '../../utils/mp3'
-import { alignCueText, restoreCueDisplay, ticksToMs, toSegmentDoc } from '../../utils/subtitle'
+import { alignCueText, estimateCues, restoreCueDisplay, ticksToMs, toSegmentDoc } from '../../utils/subtitle'
 import { toSpeechText } from '../../utils/numberSpeech'
 
 interface SubLine {
@@ -45,6 +36,8 @@ type configure = {
   pitch?: string
   volume?: string
   timeout?: number
+  /** Ordered transports: the first is primary, the rest are connect-time fallbacks. */
+  transports?: SpeechTransport[]
 }
 
 class EdgeTTS {
@@ -59,6 +52,9 @@ class EdgeTTS {
   private pitch: string
   private volume: string
   private timeout: number
+  private transports: SpeechTransport[]
+  /** Transport that served the last connection (for logs / tests). */
+  public lastTransport?: SpeechTransport['name']
 
   constructor({
     voice = 'zh-CN-XiaoyiNeural',
@@ -72,6 +68,7 @@ class EdgeTTS {
     pitch = 'default',
     volume = 'default',
     timeout = 10000,
+    transports,
   }: configure = {}) {
     this.voice = voice
     this.lang = lang
@@ -84,41 +81,48 @@ class EdgeTTS {
     this.pitch = pitch
     this.volume = volume
     this.timeout = timeout
+    this.transports = transports?.length ? transports : [new EdgeTransport()]
   }
 
-  async _connectWebSocket(retryOn403 = true): Promise<WebSocket> {
+  async _connectWebSocket(requestId: string): Promise<{ ws: WebSocket; transport: SpeechTransport }> {
+    let lastErr: unknown
+    for (const [i, transport] of this.transports.entries()) {
+      try {
+        const ws = await this._connectWith(transport, requestId)
+        this.lastTransport = transport.name
+        return { ws, transport }
+      } catch (err) {
+        lastErr = err
+        const next = this.transports[i + 1]
+        if (next) {
+          console.warn(
+            `[tts] ${transport.name} connect failed (${(err as Error).message}), falling back to ${next.name}`
+          )
+        }
+      }
+    }
+    throw lastErr
+  }
+
+  async _connectWith(transport: SpeechTransport, requestId: string, retryOn403 = true): Promise<WebSocket> {
     try {
-      return await this._openWebSocket()
+      return await this._openWebSocket(transport, requestId)
     } catch (err) {
-      // 403 通常是 Sec-MS-GEC 过期/本机时钟偏差：用服务器 Date 校正后重试一次
-      const serverDate = (err as { serverDate?: string }).serverDate
-      if (retryOn403 && (err as { statusCode?: number }).statusCode === 403 && adjustClockSkew(serverDate)) {
-        return this._connectWebSocket(false)
+      const { statusCode, serverDate } = err as { statusCode?: number; serverDate?: string }
+      if (retryOn403 && statusCode === 403 && transport.recoverFrom403?.(serverDate)) {
+        return this._connectWith(transport, requestId, false)
       }
       throw err
     }
   }
 
-  _openWebSocket(): Promise<WebSocket> {
-    const wsConnect = new WebSocket(
-      `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}&ConnectionId=${connectId()}&Sec-MS-GEC=${generateSecMsGecToken()}&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}`,
-      {
-        host: 'speech.platform.bing.com',
-        origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' +
-            ` (KHTML, like Gecko) Chrome/${CHROMIUM_MAJOR_VERSION}.0.0.0 Safari/537.36` +
-            ` Edg/${CHROMIUM_MAJOR_VERSION}.0.0.0`,
-          'Accept-Encoding': 'gzip, deflate, br, zstd',
-          'Accept-Language': 'en-US,en;q=0.9',
-          Pragma: 'no-cache',
-          'Cache-Control': 'no-cache',
-          Cookie: `muid=${generateMuid()};`,
-        },
-        agent: this.proxy ? new HttpsProxyAgent(this.proxy) : undefined,
-      }
-    )
+  _openWebSocket(transport: SpeechTransport, requestId: string): Promise<WebSocket> {
+    const { headers, ...rest } = transport.wsOptions()
+    const wsConnect = new WebSocket(transport.url(), {
+      ...rest,
+      headers,
+      agent: this.proxy ? new HttpsProxyAgent(this.proxy) : undefined,
+    })
 
     return new Promise((resolve: (ws: WebSocket) => void, reject: (reason: Error) => void) => {
       const timeoutId = setTimeout(() => {
@@ -128,7 +132,10 @@ class EdgeTTS {
 
       wsConnect.on('unexpected-response', (_req, res) => {
         clearTimeout(timeoutId)
-        const err = new Error(`WebSocket error: Unexpected server response: ${res.statusCode}`) as Error & {
+        const hint = res.statusCode ? transport.describeStatus?.(res.statusCode) : undefined
+        const err = new Error(
+          `WebSocket error: Unexpected server response: ${res.statusCode}${hint ? ` (${hint})` : ''}`
+        ) as Error & {
           statusCode?: number
           serverDate?: string
         }
@@ -141,23 +148,14 @@ class EdgeTTS {
 
       wsConnect.on('open', () => {
         clearTimeout(timeoutId)
-        wsConnect.send(
-          `Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n
-          {
-            "context": {
-              "synthesis": {
-                "audio": {
-                  "metadataoptions": {
-                    "sentenceBoundaryEnabled": "${this.sentenceBoundary}",
-                    "wordBoundaryEnabled": "${this.wordBoundary}"
-                  },
-                  "outputFormat": "${this.outputFormat}"
-                }
-              }
-            }
-          }
-        `
-        )
+        for (const msg of transport.setupMessages({
+          requestId,
+          outputFormat: this.outputFormat,
+          wordBoundary: this.wordBoundary,
+          sentenceBoundary: this.sentenceBoundary,
+        })) {
+          wsConnect.send(msg)
+        }
         resolve(wsConnect)
       })
 
@@ -213,7 +211,9 @@ class EdgeTTS {
     }
     // `text` is what the user wrote; Edge got its spoken form (code-like digits spelled).
     const { spoken, spans } = toSpeechText(text)
-    const cues = restoreCueDisplay(alignCueText(spoken, subFile), spoken, spans)
+    // Some voices (Azure MAI-Voice) send no word boundaries: estimate per-sentence cues.
+    const timed = subFile.length ? subFile : estimateCues(spoken, durationMs)
+    const cues = restoreCueDisplay(alignCueText(spoken, timed), spoken, spans)
     await writeFile(subPath, JSON.stringify(toSegmentDoc(cues, durationMs), null, 2), {
       encoding: 'utf-8',
     })
@@ -234,9 +234,11 @@ class EdgeTTS {
       throw new Error('audioPath is required when outputType is "file"')
     }
 
+    const requestId = newRequestId()
     let _wsConnect: WebSocket
+    let transport: SpeechTransport
     try {
-      _wsConnect = await this._connectWebSocket()
+      ;({ ws: _wsConnect, transport } = await this._connectWebSocket(requestId))
     } catch (err) {
       throw new Error(`Failed to connect WebSocket: ${(err as Error).message}`)
     }
@@ -286,10 +288,10 @@ class EdgeTTS {
     _wsConnect.on('message', (data: Buffer, isBinary: boolean) => {
       clearTimeout(timeout)
       if (!turnEnded) timeout = setTimeout(onTimeout, this.timeout)
+      const frame = parseFrame(data, isBinary)
       if (isBinary) {
-        const separator = 'Path:audio\r\n'
-        const index = data.indexOf(separator) + separator.length
-        const audioData = data.subarray(index)
+        if (frame.path !== 'audio' || !frame.body.length) return
+        const audioData = frame.body
         frameCounter.push(audioData)
 
         if (outputType === 'file') {
@@ -306,8 +308,7 @@ class EdgeTTS {
           audioChunks.push(audioData)
         }
       } else {
-        const message = data.toString()
-        if (message.includes('Path:turn.end')) {
+        if (frame.path === 'turn.end') {
           turnEnded = true
           clearTimeout(timeout)
           // Persist subtitles (with frame-accurate duration) BEFORE signalling completion,
@@ -337,10 +338,9 @@ class EdgeTTS {
             _wsConnect.close()
             saved.then(() => resolveBuffer?.(audioBuffer))
           }
-        } else if (message.includes('Path:audio.metadata')) {
-          const splitTexts = message.split('\r\n')
+        } else if (frame.path === 'audio.metadata') {
           try {
-            const metadata = JSON.parse(splitTexts[splitTexts.length - 1])
+            const metadata = JSON.parse(frame.body.toString('utf8'))
             metadata['Metadata'].forEach((element: any) => {
               const type = element?.['Type']
               if (type && type !== 'WordBoundary' && type !== 'SentenceBoundary') return
@@ -400,17 +400,15 @@ class EdgeTTS {
 
     // 发送 SSML 请求
     try {
-      const requestId = randomBytes(16).toString('hex')
-      _wsConnect.send(
-        `X-RequestId:${requestId}\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n
-        <speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${this.lang}">
-          <voice name="${this.voice}">
-            <prosody rate="${this.rate}" pitch="${this.pitch}" volume="${this.volume}">
+      const ssml = `
+        <speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${escapeSSML(this.lang)}">
+          <voice name="${escapeSSML(this.voice)}">
+            <prosody rate="${escapeSSML(this.rate)}" pitch="${escapeSSML(this.pitch)}" volume="${escapeSSML(this.volume)}">
               ${escapeSSML(toSpeechText(text).spoken)}
             </prosody>
           </voice>
         </speak>`
-      )
+      _wsConnect.send(transport.ssmlMessage(requestId, ssml))
     } catch (err) {
       _wsConnect.close()
       if (readableStream) readableStream.destroy(err as Error)

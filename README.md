@@ -246,9 +246,15 @@ pnpm dev
 | `EDGE_API_LIMIT`   | `3`                           | Edge-TTS API 并发数           |
 | `TASK_TTL_MS`      | `3600000`                     | `/create` 任务完成后可查询的保留时长（毫秒） |
 | `ALLOW_PRIVATE_OPENAI_URL` | `false`               | 是否允许**用户在网页/API 中填写**的 OpenAI API 地址指向本机/内网（如 `http://127.0.0.1:11434/v1`、`192.168.x.x`）。仅在自托管、服务不对公网开放时设为 `true` |
+| `TTS_PROVIDER`     | `edge`                        | 语音合成后端：`edge`（免费）或 `azure`（Azure Speech，按字符计费） |
+| `AZURE_SPEECH_KEY` | -                             | Azure Speech 资源的 Key（仅服务端使用，不会下发到浏览器） |
+| `AZURE_SPEECH_REGION` | -                          | Azure Speech 资源区域，如 `eastasia`、`westus2` |
+| `AZURE_SPEECH_ENDPOINT` | -                        | 可选，完整 `wss://` 地址，覆盖按区域拼出的默认地址（世纪互联/私有终结点） |
+| `AZURE_TTS_FALLBACK` | `false`                     | `TTS_PROVIDER=edge` 时，Edge 连接失败（如 403）自动改用 Azure |
 
 - **AI 推荐**：同时配置了 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`MODEL_NAME` 后，网页的「AI 推荐」里会显示「服务器已配置 AI：模型 · 域名」，Key 留空就能直接用（Key 不会下发到浏览器）。服务端 Key 只会发给 `OPENAI_BASE_URL`；用户自己填了别的 API 地址时，必须同时填自己的 Key。
 - **API 地址安全（SSRF 防护）**：用户自己填写的 `openaiBaseUrl` 只能是 http/https 公网地址；指向本机、内网、链路本地、云厂商元数据（如 `169.254.169.254`）等地址会被拒绝（HTTP 400），服务端会先解析域名校验 IP，并把连接固定到校验过的 IP（防 DNS rebinding），且不跟随重定向。服务器自己配置的 `OPENAI_BASE_URL` 不受此限制，本地大模型直接写在 `OPENAI_BASE_URL` 里即可；若确实需要让用户填写内网地址，设置 `ALLOW_PRIVATE_OPENAI_URL=true`（元数据等保留地址仍会被拦截）。
+- **Azure 语音合成**：设置 `TTS_PROVIDER=azure` + `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` 即可改用 [Azure Speech](https://learn.microsoft.com/azure/ai-services/speech-service/text-to-speech)。Edge 的音色在 Azure 中同名可用，字幕、流式、多角色等功能不变；网页的音色列表（`/api/v1/tts/voiceList`）会改为实时读取 Azure 的完整音色目录（含 Dragon HD、MAI-Voice 等 Edge 没有的音色，缓存 12 小时，读取失败时回退到内置列表）。MAI-Voice 系列不返回逐字时间戳，字幕按句子估算时间。「AI 推荐」目前仍从内置的中英文音色中挑选。Key 只读取服务端环境变量，用户无法通过网页/API 传入。Azure 按字符计费，对公网开放时请配合 `LIMIT_TEXT_LENGTH`、`RATE_LIMIT` 控制用量。也可以保持 `TTS_PROVIDER=edge` 并设置 `AZURE_TTS_FALLBACK=true`，只在 Edge 连不上时才走 Azure。配置有误时服务会在启动时直接报错退出。
 - **配置文件**：可在 `.env` 或 `packages/backend/.env` 中设置，优先级为 `packages/backend/.env > .env`。  
 - **Docker 配置**：通过 `-e` 参数传入环境变量，如上文示例。
 

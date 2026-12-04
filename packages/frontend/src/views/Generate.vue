@@ -276,15 +276,18 @@ import { createStreamProgress, estimateSpeechSeconds } from '@/utils/streamProgr
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useGenerationStore } from '@/stores/generation'
 import { UploadFilled } from '@element-plus/icons-vue'
-import {
-  createAudioStreamProcessor,
-  mapZHVoiceName,
-} from '@/utils'
+import { createAudioStreamProcessor } from '@/utils'
 import { celebrate } from '@/utils/celebrate'
 import { useAudioConfigStore, type AudioConfig } from '@/stores/audioConfig'
 import { defaultVoiceList, previewTextSelect } from '@/constants/voice'
 import { buildLanguageOptions, filterLanguageOptions } from '@/constants/locales'
-import { formatTime, friendlyVoiceName, looksLikeChinese, looksLikeEnglish } from '@/utils/format'
+import {
+  formatTime,
+  friendlyVoiceName,
+  looksLikeChinese,
+  looksLikeEnglish,
+  voiceDisplayName,
+} from '@/utils/format'
 import DownloadList from '@/components/DownloadList.vue'
 import Notification from '@/assets/notification.mp3'
 import StreamButton from '@/components/StreamButton.vue'
@@ -359,7 +362,7 @@ const updateConfig = (prop: keyof AudioConfig, value: string) => {
 const betterShowCN = (voiceList: Voice[]) =>
   voiceList.map((voice) => ({
     ...voice,
-    cnName: friendlyVoiceName(voice.Name, voice.Gender, mapZHVoiceName(voice.Name)),
+    cnName: friendlyVoiceName(voice.Name, voice.Gender, voiceDisplayName(voice.Name)),
   }))
 const langQuery = ref('')
 const onLangFilter = (q: string) => {
@@ -387,7 +390,7 @@ const languageGroups = computed(() => {
   })
 })
 const voiceDisplay = (voice: Voice) =>
-  voice.cnName || friendlyVoiceName(voice.Name, voice.Gender, mapZHVoiceName(voice.Name))
+  voice.cnName || friendlyVoiceName(voice.Name, voice.Gender, voiceDisplayName(voice.Name))
 
 const SAMPLE_TEXT =
   '春江潮水连海平，海上明月共潮生。\n滟滟随波千万里，何处春江无月明。'
