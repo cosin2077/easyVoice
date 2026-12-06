@@ -1,7 +1,7 @@
 {
   "name": "easyvoice-desktop",
   "productName": "EasyVoice",
-  "version": "0.0.29",
+  "version": "0.0.31",
   "private": true,
   "description": "EasyVoice desktop client (Electron shell around the local Express server)",
   "author": "EasyVoice",

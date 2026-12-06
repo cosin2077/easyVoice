@@ -1,3 +1,5 @@
+import fs from 'fs/promises'
+import path from 'path'
 import { logger } from '../utils/logger'
 import { AUDIO_CACHE_DIR } from '../config'
 import CacheService, { CacheOptions } from './cache.service'
@@ -38,6 +40,29 @@ class AudioCacheService {
 
   async cleanExpired(): Promise<void> {
     return this.cache.cleanExpired()
+  }
+
+  /** Drop entries pointing at a deleted audio file so regenerating can't return a stale path. */
+  async invalidateByAudio(audioPath: string): Promise<void> {
+    const target = path.resolve(audioPath)
+    let entries: string[]
+    try {
+      entries = await fs.readdir(AUDIO_CACHE_DIR)
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const filePath = path.join(AUDIO_CACHE_DIR, entry)
+      try {
+        const item = JSON.parse(await fs.readFile(filePath, 'utf8'))
+        const cached = item?.value?.audio
+        if (typeof cached === 'string' && path.resolve(cached) === target) {
+          await fs.unlink(filePath)
+        }
+      } catch {
+        // skip unreadable or foreign cache files
+      }
+    }
   }
 }
 

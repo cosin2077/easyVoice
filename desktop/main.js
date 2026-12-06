@@ -304,6 +304,30 @@ ipcMain.handle('updater:install', async (_event, version) => {
   }
 })
 
+function resolveAudioPath(fileName) {
+  if (typeof fileName !== 'string' || !fileName || fileName !== path.basename(fileName)) return null
+  if (!/\.(mp3|wav|ogg|flac)$/i.test(fileName)) return null
+  const audioRoot = path.resolve(AUDIO_DIR)
+  const target = path.resolve(AUDIO_DIR, fileName)
+  if (!target.startsWith(audioRoot + path.sep)) return null
+  return target
+}
+
+ipcMain.handle('audio:reveal', (_event, fileName) => {
+  const target = resolveAudioPath(fileName)
+  if (!target || !fs.existsSync(target)) {
+    return { ok: false, message: '文件不存在或路径无效。' }
+  }
+  shell.showItemInFolder(target)
+  return { ok: true }
+})
+
+ipcMain.handle('audio:openDir', () => {
+  fs.mkdirSync(AUDIO_DIR, { recursive: true })
+  shell.openPath(AUDIO_DIR)
+  return { ok: true }
+})
+
 function startBackend(port, userEnv) {
   const entry = path.join(APP_DIR, 'dist', 'server.js')
   if (!fs.existsSync(entry)) {
@@ -373,23 +397,11 @@ function waitForBackend(port, timeoutMs = 60_000) {
   })
 }
 
-function uniqueSavePath(fileName) {
-  const safe = path.basename(fileName || 'download')
-  const ext = path.extname(safe)
-  const base = path.basename(safe, ext)
-  let candidate = path.join(DOWNLOAD_DIR, safe)
-  let index = 1
-  while (fs.existsSync(candidate)) {
-    candidate = path.join(DOWNLOAD_DIR, `${base} (${index})${ext}`)
-    index += 1
-  }
-  return candidate
-}
-
 function setupDownloads() {
   session.defaultSession.on('will-download', (_event, item) => {
     fs.mkdirSync(DOWNLOAD_DIR, { recursive: true })
-    item.setSavePath(uniqueSavePath(item.getFilename()))
+    // Same name means same generated audio: overwrite instead of "name (1).mp3".
+    item.setSavePath(path.join(DOWNLOAD_DIR, path.basename(item.getFilename() || 'download')))
   })
 }
 

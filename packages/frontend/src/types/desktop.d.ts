@@ -25,6 +25,8 @@ declare global {
     checkForUpdates(): Promise<DesktopUpdateCheckResult>
     installUpdate(version?: string): Promise<{ ok: boolean; message?: string }>
     onUpdateProgress(callback: (progress: DesktopUpdateProgress) => void): () => void
+    revealAudio(fileName: string): Promise<{ ok: boolean; message?: string }>
+    openAudioDir(): Promise<{ ok: boolean }>
   }
 
   interface Window {

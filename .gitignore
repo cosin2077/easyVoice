@@ -15,4 +15,5 @@ desktop/app
 desktop/build/icon.png
 desktop/data
 desktop/release
+desktop/release-*
 desktop/vendor

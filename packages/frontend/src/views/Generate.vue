@@ -270,7 +270,7 @@
 <script setup lang="ts">
 import { AxiosError } from 'axios'
 import { Sparkles } from 'lucide-vue-next'
-import { ref, computed, onMounted, watch, onBeforeMount, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, watch, onBeforeUnmount, nextTick } from 'vue'
 import { GenerationRun, isAbortError } from '@/utils/generationRun'
 import { createStreamProgress, estimateSpeechSeconds } from '@/utils/streamProgress'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -825,35 +825,7 @@ const generateAudioTask = async () => {
     failRun(runId, error)
   }
 }
-const beforeUnloadHandler = async (event: BeforeUnloadEvent) => {
-  if (generationStore.audioList.length > 0) {
-    // 同步阻止关闭，显示浏览器默认提示
-    event.preventDefault()
-    event.returnValue = '操作将删除页面上的所有音频文件，请确认已经下载！'
-    return event.returnValue
-  }
-
-  if (generationStore.audioList.length > 0) {
-    try {
-      await ElMessageBox.confirm('操作将删除页面上的所有音频文件，请确认已经下载！', '操作提示', {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning',
-      })
-    } catch (error) {
-      console.log(`取消关闭页面`)
-      event.preventDefault()
-      event.returnValue = ''
-    }
-  }
-}
-
-// 组件挂载时添加事件监听
-onBeforeMount(() => {
-  window.addEventListener('beforeunload', beforeUnloadHandler)
-})
 onBeforeUnmount(() => {
-  window.removeEventListener('beforeunload', beforeUnloadHandler)
   clearInterval(elapsedTimer)
   processor.value?.stop?.()
 })

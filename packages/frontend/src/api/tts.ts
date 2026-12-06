@@ -138,3 +138,30 @@ export const createTaskStream = async (data: TaskRequest, signal?: AbortSignal) 
 }
 
 export const downloadFile = (file: string) => `${api.defaults.baseURL}/download/${encodeURIComponent(file)}`
+
+export interface AudioLibraryItem {
+  file: string
+  size: number
+  createdAt: string
+  srt?: string
+}
+
+/** Static audio lives at the server root in both dev (Vite page) and desktop. */
+const STATIC_URL = import.meta.env.MODE === 'development' ? 'http://localhost:3000' : ''
+export const audioSourceUrl = (file: string) => `${STATIC_URL}/${encodeURIComponent(file)}`
+
+export const listAudioLibrary = async () => {
+  const response = await api.get<ResponseWrapper<AudioLibraryItem[]>>('/audio')
+  if (response.data?.code !== 200 || !response.data?.success) {
+    throw new Error(response.data?.message || '获取音频列表失败')
+  }
+  return response.data.data || []
+}
+
+export const deleteAudioLibraryItem = async (file: string) => {
+  const response = await api.delete<ResponseWrapper<{ file: string }>>(`/audio/${encodeURIComponent(file)}`)
+  if (response.data?.code !== 200 || !response.data?.success) {
+    throw new Error(response.data?.message || '删除音频失败')
+  }
+  return response.data.data
+}
