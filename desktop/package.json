@@ -1,7 +1,7 @@
 {
   "name": "easyvoice-desktop",
   "productName": "EasyVoice",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "private": true,
   "description": "EasyVoice desktop client (Electron shell around the local Express server)",
   "author": "EasyVoice",
@@ -67,7 +67,8 @@
       "installerIcon": "build/installerIcon.ico",
       "uninstallerIcon": "build/uninstallerIcon.ico",
       "installerHeaderIcon": "build/installerHeaderIcon.ico",
-      "installerSidebar": "build/installerSidebar.bmp"
+      "installerSidebar": "build/installerSidebar.bmp",
+      "include": "build/installer.nsh"
     }
   }
 }

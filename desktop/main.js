@@ -5,6 +5,7 @@ const nodeNet = require('node:net')
 const http = require('node:http')
 const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
+const os = require('node:os')
 const dotenv = require('dotenv')
 
 // All runtime data stays inside the installation directory (never %APPDATA%).
@@ -185,14 +186,19 @@ function downloadFile(url, dest, onProgress) {
 function launchInstaller(installerPath) {
   // The installer needs this process gone before it can replace files, so it is
   // started from a detached script that waits, shows the normal install UI and
-  // cleans up the downloaded package afterwards.
+  // cleans up afterwards. The package is staged outside the install directory:
+  // the previous version's uninstaller refuses to upgrade when any process path
+  // starts with the install dir, which also matches a package under data\updates.
   const installDir = path.dirname(process.execPath)
   const exePath = path.join(installDir, 'EasyVoice.exe')
   const logPath = path.join(DATA_DIR, 'update.log')
   const script = path.join(UPDATE_DIR, 'apply-update.cmd')
   fs.mkdirSync(UPDATE_DIR, { recursive: true })
+  const stagingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'easyvoice-update-'))
+  const stagedInstaller = path.join(stagingDir, path.basename(installerPath))
+  fs.copyFileSync(installerPath, stagedInstaller)
   try {
-    fs.appendFileSync(logPath, `[${new Date().toISOString()}] launching ${installerPath}\r\n`)
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] launching ${stagedInstaller}\r\n`)
   } catch {
     // logging is best effort
   }
@@ -202,10 +208,12 @@ function launchInstaller(installerPath) {
     'ping -n 5 127.0.0.1 >nul',
     'taskkill /f /im EasyVoice.exe >nul 2>&1',
     `echo [%time%] running installer >> "${logPath}"`,
-    `"${installerPath}" /D=${installDir}`,
+    `"${stagedInstaller}" /D=${installDir}`,
     `echo [%time%] installer exit %errorlevel% >> "${logPath}"`,
     'ping -n 3 127.0.0.1 >nul',
     `del /f /q "${installerPath}"`,
+    `del /f /q "${stagedInstaller}"`,
+    `rmdir /q "${stagingDir}"`,
     'tasklist /fi "imagename eq EasyVoice.exe" | find /i "EasyVoice.exe" >nul',
     `if errorlevel 1 if exist "${exePath}" start "" "${exePath}"`,
     '(goto) 2>nul & del /f /q "%~f0"',
