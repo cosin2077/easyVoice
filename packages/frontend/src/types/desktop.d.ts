@@ -27,6 +27,7 @@ declare global {
     onUpdateProgress(callback: (progress: DesktopUpdateProgress) => void): () => void
     revealAudio(fileName: string): Promise<{ ok: boolean; message?: string }>
     openAudioDir(): Promise<{ ok: boolean }>
+    openDownloadDir(): Promise<{ ok: boolean }>
   }
 
   interface Window {

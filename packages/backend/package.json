@@ -1,6 +1,6 @@
 {
   "name": "@easy-voice/backend",
-  "version": "0.0.31",
+  "version": "0.0.33",
   "engines": {
     "node": ">=20"
   },

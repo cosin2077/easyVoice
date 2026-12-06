@@ -86,6 +86,10 @@
         <el-icon><FolderOpened /></el-icon>
         打开音频目录
       </el-button>
+      <el-button v-if="isDesktop" class="ev-ghost" size="small" @click="openDownloadFolder">
+        <el-icon><Download /></el-icon>
+        打开下载目录
+      </el-button>
       <el-button class="ev-ghost" size="small" :loading="loading" @click="refresh">
         <el-icon><Refresh /></el-icon>
         刷新
@@ -100,6 +104,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ChatLineSquare,
   CircleCloseFilled,
+  Download,
   FolderOpened,
   Refresh,
   Service,
@@ -198,6 +203,9 @@ const reveal = async (item: AudioLibraryItem) => {
 }
 const openFolder = () => {
   window.easyvoiceDesktop?.openAudioDir()
+}
+const openDownloadFolder = () => {
+  window.easyvoiceDesktop?.openDownloadDir()
 }
 
 const removeItem = async (item: AudioLibraryItem) => {

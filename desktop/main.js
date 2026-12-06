@@ -16,6 +16,24 @@ const USER_DATA_DIR = path.join(DATA_DIR, 'userData')
 const AUDIO_DIR = path.join(DATA_DIR, 'audio')
 const DOWNLOAD_DIR = path.join(DATA_DIR, 'downloads')
 const ENV_FILE = path.join(DATA_DIR, '.env')
+const DATA_BACKUP_DIR = path.join(path.dirname(APP_ROOT), 'EasyVoice.data.keep')
+
+// The installer moves data aside before running the old uninstaller; if it was
+// interrupted before moving it back, recover it here before anything reads it.
+function restoreDataBackup() {
+  if (fs.existsSync(DATA_DIR) || !fs.existsSync(DATA_BACKUP_DIR)) return
+  try {
+    fs.renameSync(DATA_BACKUP_DIR, DATA_DIR)
+  } catch {
+    try {
+      fs.cpSync(DATA_BACKUP_DIR, DATA_DIR, { recursive: true })
+      fs.rmSync(DATA_BACKUP_DIR, { recursive: true, force: true })
+    } catch {
+      // leave the backup in place for manual recovery
+    }
+  }
+}
+restoreDataBackup()
 
 fs.mkdirSync(USER_DATA_DIR, { recursive: true })
 app.setPath('userData', USER_DATA_DIR)
@@ -191,6 +209,7 @@ function launchInstaller(installerPath) {
   // starts with the install dir, which also matches a package under data\updates.
   const installDir = path.dirname(process.execPath)
   const exePath = path.join(installDir, 'EasyVoice.exe')
+  const dataBackupDir = path.join(path.dirname(installDir), 'EasyVoice.data.keep')
   const logPath = path.join(DATA_DIR, 'update.log')
   const script = path.join(UPDATE_DIR, 'apply-update.cmd')
   fs.mkdirSync(UPDATE_DIR, { recursive: true })
@@ -210,6 +229,8 @@ function launchInstaller(installerPath) {
     `echo [%time%] running installer >> "${logPath}"`,
     `"${stagedInstaller}" /D=${installDir}`,
     `echo [%time%] installer exit %errorlevel% >> "${logPath}"`,
+    // Last-resort recovery if the installer died before restoring the data.
+    `if exist "${dataBackupDir}" if not exist "${path.join(installDir, 'data')}" robocopy "${dataBackupDir}" "${path.join(installDir, 'data')}" /E /MOVE /NFL /NDL /NJH /NJS /R:2 /W:1 >nul`,
     'ping -n 3 127.0.0.1 >nul',
     `del /f /q "${installerPath}"`,
     `del /f /q "${stagedInstaller}"`,
@@ -325,6 +346,12 @@ ipcMain.handle('audio:reveal', (_event, fileName) => {
 ipcMain.handle('audio:openDir', () => {
   fs.mkdirSync(AUDIO_DIR, { recursive: true })
   shell.openPath(AUDIO_DIR)
+  return { ok: true }
+})
+
+ipcMain.handle('downloads:openDir', () => {
+  fs.mkdirSync(DOWNLOAD_DIR, { recursive: true })
+  shell.openPath(DOWNLOAD_DIR)
   return { ok: true }
 })
 
