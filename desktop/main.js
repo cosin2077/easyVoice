@@ -1,8 +1,10 @@
-const { app, BrowserWindow, Menu, dialog, shell, session, utilityProcess } = require('electron')
+const { app, BrowserWindow, Menu, dialog, shell, session, utilityProcess, ipcMain, net } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
-const net = require('node:net')
+const nodeNet = require('node:net')
 const http = require('node:http')
+const crypto = require('node:crypto')
+const { spawn } = require('node:child_process')
 const dotenv = require('dotenv')
 
 // All runtime data stays inside the installation directory (never %APPDATA%).
@@ -24,10 +26,15 @@ let backend = null
 let mainWindow = null
 let backendPort = null
 let quitting = false
+let latestUpdate = null
+let updateDownloading = false
+
+const UPDATE_REPO = process.env.EASYVOICE_UPDATE_REPO || 'DonaldTrump-coder/easyVoice-Desktop'
+const UPDATE_DIR = path.join(DATA_DIR, 'updates')
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
-    const server = net.createServer()
+    const server = nodeNet.createServer()
     server.unref()
     server.on('error', reject)
     server.listen(0, '127.0.0.1', () => {
@@ -64,6 +71,191 @@ function resolveFfmpeg() {
     return null
   }
 }
+
+function normalizeVersion(value) {
+  return String(value || '').trim().replace(/^v/i, '')
+}
+
+function compareVersions(a, b) {
+  const pa = normalizeVersion(a).split(/[.+-]/).map((n) => parseInt(n, 10) || 0)
+  const pb = normalizeVersion(b).split(/[.+-]/).map((n) => parseInt(n, 10) || 0)
+  const length = Math.max(pa.length, pb.length)
+  for (let i = 0; i < length; i += 1) {
+    const x = pa[i] || 0
+    const y = pb[i] || 0
+    if (x !== y) return x > y ? 1 : -1
+  }
+  return 0
+}
+
+async function fetchLatestRelease() {
+  const res = await net.fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': `EasyVoice-Desktop/${app.getVersion()}`,
+    },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`检查更新失败（GitHub HTTP ${res.status}）`)
+  return res.json()
+}
+
+async function checkUpdate() {
+  const currentVersion = app.getVersion()
+  const release = await fetchLatestRelease()
+  if (!release) {
+    return { hasUpdate: false, currentVersion, latestVersion: currentVersion, reason: 'no-release' }
+  }
+
+  const latestVersion = normalizeVersion(release.tag_name || release.name)
+  const hasUpdate = compareVersions(latestVersion, currentVersion) > 0
+  const assets = Array.isArray(release.assets) ? release.assets : []
+  const asset =
+    assets.find((item) => /\.exe$/i.test(item.name) && /setup/i.test(item.name)) ||
+    assets.find((item) => /\.exe$/i.test(item.name))
+
+  if (!asset) {
+    return {
+      hasUpdate: false,
+      currentVersion,
+      latestVersion,
+      reason: hasUpdate ? 'no-asset' : 'up-to-date',
+    }
+  }
+
+  latestUpdate = hasUpdate
+    ? {
+        latestVersion,
+        assetName: asset.name,
+        assetSize: asset.size,
+        downloadUrl: asset.browser_download_url,
+        digest: asset.digest || '',
+      }
+    : null
+
+  return {
+    hasUpdate,
+    currentVersion,
+    latestVersion,
+    releaseName: release.name || release.tag_name || '',
+    notes: release.body || '',
+    assetName: asset.name,
+    assetSize: asset.size,
+    reason: hasUpdate ? '' : 'up-to-date',
+  }
+}
+
+function downloadFile(url, dest, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = net.request({ url, redirect: 'follow' })
+    request.setHeader('User-Agent', `EasyVoice-Desktop/${app.getVersion()}`)
+    request.on('response', (response) => {
+      if (response.statusCode !== 200) {
+        response.on('data', () => {})
+        reject(new Error(`下载更新包失败（HTTP ${response.statusCode}）`))
+        return
+      }
+      const total = Number(response.headers['content-length']) || 0
+      const hash = crypto.createHash('sha256')
+      const out = fs.createWriteStream(dest)
+      let received = 0
+      response.on('data', (chunk) => {
+        received += chunk.length
+        hash.update(chunk)
+        out.write(chunk)
+        if (total) {
+          onProgress(Math.min(100, Math.round((received / total) * 100)), received, total)
+        }
+      })
+      response.on('end', () => {
+        out.end(() => resolve(`sha256:${hash.digest('hex')}`))
+      })
+      response.on('error', (err) => {
+        out.destroy()
+        reject(err)
+      })
+      out.on('error', reject)
+    })
+    request.on('error', reject)
+    request.end()
+  })
+}
+
+function launchInstaller(installerPath) {
+  // The installer must wait for this process to release the running exe.
+  const installDir = path.dirname(process.execPath)
+  const command = `ping -n 3 127.0.0.1 >nul & "${installerPath}" /S /D=${installDir}`
+  const child = spawn('cmd.exe', ['/d', '/s', '/c', command], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  })
+  child.unref()
+  quitting = true
+  setTimeout(() => app.quit(), 600)
+}
+
+async function installUpdate(version) {
+  if (updateDownloading) throw new Error('更新包正在下载中。')
+  if (!latestUpdate) throw new Error('没有可安装的更新，请先检查更新。')
+  if (version && normalizeVersion(version) !== latestUpdate.latestVersion) {
+    throw new Error('更新信息已变化，请重新检查更新。')
+  }
+
+  const url = new URL(latestUpdate.downloadUrl)
+  if (url.protocol !== 'https:' || url.hostname !== 'github.com') {
+    throw new Error('更新下载地址不受信任。')
+  }
+
+  updateDownloading = true
+  fs.mkdirSync(UPDATE_DIR, { recursive: true })
+  for (const entry of fs.readdirSync(UPDATE_DIR)) {
+    try {
+      fs.rmSync(path.join(UPDATE_DIR, entry), { recursive: true, force: true })
+    } catch {
+      // ignore leftovers that are still locked
+    }
+  }
+
+  const dest = path.join(UPDATE_DIR, latestUpdate.assetName.replace(/[^\w.-]/g, '_'))
+  try {
+    const digest = await downloadFile(url.toString(), dest, (percent, received, total) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('updater:progress', { percent, received, total })
+      }
+    })
+    if (
+      latestUpdate.digest &&
+      latestUpdate.digest.startsWith('sha256:') &&
+      latestUpdate.digest !== digest
+    ) {
+      fs.rmSync(dest, { force: true })
+      throw new Error('更新包校验失败，请重试。')
+    }
+  } finally {
+    updateDownloading = false
+  }
+
+  launchInstaller(dest)
+  return { ok: true }
+}
+
+ipcMain.handle('desktop:getVersion', () => app.getVersion())
+ipcMain.handle('updater:check', async () => {
+  try {
+    return { ok: true, ...(await checkUpdate()) }
+  } catch (err) {
+    return { ok: false, message: (err && err.message) || String(err) }
+  }
+})
+ipcMain.handle('updater:install', async (_event, version) => {
+  try {
+    return await installUpdate(version)
+  } catch (err) {
+    return { ok: false, message: (err && err.message) || String(err) }
+  }
+})
 
 function startBackend(port, userEnv) {
   const entry = path.join(APP_DIR, 'dist', 'server.js')
@@ -165,6 +357,7 @@ function createWindow(port) {
     backgroundColor: '#0f172a',
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -191,9 +384,12 @@ function createWindow(port) {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
+  mainWindow.webContents.on('did-fail-load', (_e, code, description, url) => {
+    console.warn(`Failed to load ${url}: ${code} ${description}`)
+  })
 
   mainWindow.loadURL(`http://127.0.0.1:${port}/`)
-  if (isDev && process.env.DEBUG_ELECTRON) {
+  if (!app.isPackaged && process.env.DEBUG_ELECTRON) {
     mainWindow.webContents.openDevTools({ mode: 'detach' })
   }
 }

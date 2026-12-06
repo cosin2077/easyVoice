@@ -8,6 +8,15 @@
 
       <nav class="nav-inline" aria-label="主导航">
         <router-link v-for="l in links" :key="l.to" :to="l.to" class="nav-link">{{ l.label }}</router-link>
+        <button
+          v-if="isDesktop"
+          type="button"
+          class="nav-link icon-link settings-btn"
+          aria-label="设置"
+          @click="settingsOpen = true"
+        >
+          <Settings :size="18" :stroke-width="1.75" />
+        </button>
         <a class="nav-link icon-link" :href="repo" target="_blank" rel="noopener" aria-label="GitHub">
           <Github :size="18" :stroke-width="1.75" />
         </a>
@@ -29,6 +38,14 @@
     <transition name="sheet">
       <nav v-if="open" id="ev-mobile-nav" class="nav-sheet" aria-label="主导航">
         <router-link v-for="l in links" :key="l.to" :to="l.to" class="sheet-link">{{ l.label }}</router-link>
+        <button
+          v-if="isDesktop"
+          type="button"
+          class="sheet-link sheet-btn"
+          @click="open = false; settingsOpen = true"
+        >
+          设置
+        </button>
         <a class="sheet-link" :href="repo" target="_blank" rel="noopener">
           GitHub <ExternalLink :size="14" :stroke-width="1.75" />
         </a>
@@ -36,12 +53,14 @@
     </transition>
   </header>
   <div v-if="open" class="scrim" aria-hidden="true" @click="open = false" />
+  <SettingsDialog v-model="settingsOpen" />
 </template>
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
-import { Github, Menu, X, ExternalLink } from 'lucide-vue-next'
+import { Github, Menu, X, ExternalLink, Settings } from 'lucide-vue-next'
+import SettingsDialog from '@/components/SettingsDialog.vue'
 
 const repo = 'https://github.com/cosin2077/easyVoice'
 const links = [
@@ -50,6 +69,8 @@ const links = [
   { to: '/about', label: '关于' },
 ]
 const open = ref(false)
+const settingsOpen = ref(false)
+const isDesktop = typeof window !== 'undefined' && !!window.easyvoiceDesktop
 const route = useRoute()
 watch(
   () => route.fullPath,
@@ -131,6 +152,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .icon-link {
   padding: 0 9px;
 }
+.settings-btn {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
 @media @bp-touch {
   .nav-link {
     height: var(--ev-touch);
@@ -197,6 +224,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   }
   .sheet-link.router-link-exact-active {
     color: var(--ev-accent);
+  }
+  .sheet-btn {
+    width: 100%;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
   }
   .scrim {
     display: block;
