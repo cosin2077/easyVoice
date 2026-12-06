@@ -122,31 +122,18 @@ async function main() {
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 function generateIco(ffmpeg, src, buildDir) {
-  const pngEntries = ICO_SIZES.map((size) => {
-    const png = path.join(buildDir, `.icon-${size}.png`)
-    execFileSync(ffmpeg, [
-      '-y',
-      '-i',
-      src,
-      '-vf',
-      `scale=${size}:${size}:flags=lanczos`,
-      '-frames:v',
-      '1',
-      png,
-    ], { stdio: 'ignore' })
-    const data = fs.readFileSync(png)
-    fs.rmSync(png, { force: true })
-    return { size, data }
-  })
+  // Windows Shell only renders uncompressed BMP (DIB) icon entries reliably;
+  // PNG-compressed entries make Explorer/taskbar fall back to the generic icon.
+  const entries = ICO_SIZES.map((size) => ({ size, data: renderDib(ffmpeg, src, size) }))
 
   const header = Buffer.alloc(6)
   header.writeUInt16LE(0, 0)
   header.writeUInt16LE(1, 2)
-  header.writeUInt16LE(pngEntries.length, 4)
-  const dirSize = 16 * pngEntries.length
+  header.writeUInt16LE(entries.length, 4)
+  const dirSize = 16 * entries.length
   let offset = 6 + dirSize
   const dir = []
-  for (const { size, data } of pngEntries) {
+  for (const { size, data } of entries) {
     const entry = Buffer.alloc(16)
     entry.writeUInt8(size >= 256 ? 0 : size, 0)
     entry.writeUInt8(size >= 256 ? 0 : size, 1)
@@ -157,10 +144,48 @@ function generateIco(ffmpeg, src, buildDir) {
     offset += data.length
     dir.push(entry)
   }
-  const ico = Buffer.concat([header, ...dir, ...pngEntries.map((e) => e.data)])
+  const ico = Buffer.concat([header, ...dir, ...entries.map((e) => e.data)])
   for (const name of ['icon.ico', 'installerIcon.ico', 'uninstallerIcon.ico', 'installerHeaderIcon.ico']) {
     fs.writeFileSync(path.join(buildDir, name), ico)
   }
+}
+
+function renderDib(ffmpeg, src, size) {
+  const raw = execFileSync(
+    ffmpeg,
+    [
+      '-v', 'error',
+      '-i', src,
+      '-vf', `scale=${size}:${size}:flags=lanczos`,
+      '-frames:v', '1',
+      '-f', 'rawvideo',
+      '-pix_fmt', 'bgra',
+      'pipe:1',
+    ],
+    { maxBuffer: 64 * 1024 * 1024 }
+  )
+  const pixels = size * size * 4
+  if (raw.length !== pixels) {
+    throw new Error(`Unexpected raw frame size ${raw.length} for ${size}x${size}`)
+  }
+  const maskRow = ((size + 31) >> 5) * 4
+  const maskBytes = maskRow * size
+
+  const header = Buffer.alloc(40)
+  header.writeUInt32LE(40, 0)
+  header.writeInt32LE(size, 4)
+  header.writeInt32LE(size * 2, 8)
+  header.writeUInt16LE(1, 12)
+  header.writeUInt16LE(32, 14)
+  header.writeUInt32LE(0, 16)
+  header.writeUInt32LE(pixels + maskBytes, 20)
+
+  const xor = Buffer.alloc(pixels)
+  for (let y = 0; y < size; y += 1) {
+    raw.copy(xor, y * size * 4, (size - 1 - y) * size * 4, (size - y) * size * 4)
+  }
+  const and = Buffer.alloc(maskBytes)
+  return Buffer.concat([header, xor, and])
 }
 
 function generateSidebar(ffmpeg, src, dest) {
