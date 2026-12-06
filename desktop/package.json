@@ -1,7 +1,7 @@
 {
   "name": "easyvoice-desktop",
   "productName": "EasyVoice",
-  "version": "0.0.33",
+  "version": "0.0.34",
   "private": true,
   "description": "EasyVoice desktop client (Electron shell around the local Express server)",
   "author": "EasyVoice",
@@ -52,7 +52,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico"

@@ -214,7 +214,7 @@
               v-show="audioConfig.previewAudioUrl"
               controls="false"
               class="preview-audio"
-              :src="audioConfig.previewAudioUrl"
+              :src="audioConfig.previewAudioUrl || undefined"
             ></audio>
           </div>
         </el-card>
@@ -644,7 +644,7 @@ const previewAudio = async () => {
       updateConfig('previewAudioUrl', data?.audio)
     }
     playSuccessSound()
-    setTimeout(audioPlayer?.value!.play)
+    setTimeout(() => audioPlayer.value?.play().catch(() => {}))
   } catch (error) {
     console.error('Preview failed:', error)
     commonErrorHandler(error)
@@ -652,6 +652,19 @@ const previewAudio = async () => {
     previewLoading.value = false
   }
 }
+
+// The audio library may delete the previewed file; stop the player when its URL is cleared.
+watch(
+  () => audioConfig.previewAudioUrl,
+  (url) => {
+    if (url) return
+    const el = audioPlayer.value
+    if (!el) return
+    el.pause()
+    el.removeAttribute('src')
+    el.load()
+  }
+)
 
 const handleGenerate = async () => {
   const { inputText } = audioConfig

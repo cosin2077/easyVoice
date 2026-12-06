@@ -44,7 +44,9 @@ class AudioCacheService {
 
   /** Drop entries pointing at a deleted audio file so regenerating can't return a stale path. */
   async invalidateByAudio(audioPath: string): Promise<void> {
-    const target = path.resolve(audioPath)
+    // Cached values are URLs (`http://host/name.mp3`, `/name.mp3`) or plain paths,
+    // so compare file names instead of resolving the string as a filesystem path.
+    const target = audioFileName(audioPath)
     let entries: string[]
     try {
       entries = await fs.readdir(AUDIO_CACHE_DIR)
@@ -56,13 +58,23 @@ class AudioCacheService {
       try {
         const item = JSON.parse(await fs.readFile(filePath, 'utf8'))
         const cached = item?.value?.audio
-        if (typeof cached === 'string' && path.resolve(cached) === target) {
+        if (typeof cached === 'string' && audioFileName(cached) === target) {
           await fs.unlink(filePath)
         }
       } catch {
         // skip unreadable or foreign cache files
       }
     }
+  }
+}
+
+function audioFileName(value: string): string {
+  const clean = value.split('?')[0].replace(/\\/g, '/')
+  const name = clean.slice(clean.lastIndexOf('/') + 1)
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return name
   }
 }
 

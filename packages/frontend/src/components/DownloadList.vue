@@ -120,8 +120,10 @@ import {
 } from '@/api/tts'
 import { friendlyDownloadLabel } from '@/utils/format'
 import { useGenerationStore } from '@/stores/generation'
+import { useAudioConfigStore } from '@/stores/audioConfig'
 
 const store = useGenerationStore()
+const configStore = useAudioConfigStore()
 const items = ref<AudioLibraryItem[]>([])
 const loading = ref(false)
 const deletingFile = ref('')
@@ -133,10 +135,31 @@ const isDesktop = !!window.easyvoiceDesktop?.revealAudio
 const displayName = (file: string) => friendlyDownloadLabel(file)
 const isPlaying = (item: AudioLibraryItem) => playingFile.value === item.file && playing.value
 
+const audioFileFromUrl = (url: string) => {
+  if (!url) return ''
+  try {
+    const { pathname } = new URL(url, window.location.origin)
+    return decodeURIComponent(pathname.split('/').pop() || '')
+  } catch {
+    return ''
+  }
+}
+
+// The preview player shares the same on-disk files; when the previewed file is
+// gone, clear the saved URL so it does not try to play a deleted file.
+const reconcilePreview = (list: AudioLibraryItem[]) => {
+  const previewFile = audioFileFromUrl(configStore.audioConfig.previewAudioUrl)
+  if (!previewFile) return
+  const exists = list.some((item) => item.file.toLowerCase() === previewFile.toLowerCase())
+  if (!exists) configStore.updateConfig('previewAudioUrl', '')
+}
+
 const refresh = async () => {
   loading.value = true
   try {
-    items.value = await listAudioLibrary()
+    const list = await listAudioLibrary()
+    items.value = list
+    reconcilePreview(list)
   } catch (err) {
     console.warn('load audio library failed', err)
   } finally {
@@ -229,6 +252,10 @@ const removeItem = async (item: AudioLibraryItem) => {
     if (playingFile.value === item.file) {
       player.value?.pause()
       playingFile.value = ''
+    }
+    const previewFile = audioFileFromUrl(configStore.audioConfig.previewAudioUrl)
+    if (previewFile && previewFile.toLowerCase() === item.file.toLowerCase()) {
+      configStore.updateConfig('previewAudioUrl', '')
     }
     store.updateAudioList(store.audioList.filter((audio) => audio.file !== item.file))
     ElMessage.success('已删除')
