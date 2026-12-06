@@ -354,6 +354,7 @@ function createWindow(port) {
     minHeight: 640,
     show: false,
     title: 'EasyVoice',
+    icon: path.join(__dirname, 'build', 'icon.png'),
     backgroundColor: '#0f172a',
     autoHideMenuBar: true,
     webPreferences: {

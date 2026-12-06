@@ -99,28 +99,20 @@ async function main() {
   console.log(`[prepare] Copied backend dist + frontend build + ffmpeg into ${appDir}`)
 
   fs.mkdirSync(buildDir, { recursive: true })
+  const iconSource = path.join(repoRoot, 'images', 'icon.png')
+  assertExists(iconSource, '[prepare] Put the app icon at images/icon.png (>= 256x256 PNG).')
   const iconPath = path.join(buildDir, 'icon.png')
-  if (!fs.existsSync(iconPath)) {
-    const source = [
-      path.join(repoRoot, 'images', 'readme.home.jpg'),
-      path.join(repoRoot, 'images', 'readme.generate.jpg'),
-    ].find((p) => fs.existsSync(p))
-    if (!source) {
-      console.error('[prepare] No source image found for the app icon.')
-      process.exit(1)
-    }
-    execFileSync(ffmpegSource, [
-      '-y',
-      '-i',
-      source,
-      '-vf',
-      'scale=256:256:force_original_aspect_ratio=increase,crop=256:256',
-      '-frames:v',
-      '1',
-      iconPath,
-    ])
-    console.log(`[prepare] Generated ${iconPath} from ${path.basename(source)}`)
-  }
+  execFileSync(ffmpegSource, [
+    '-y',
+    '-i',
+    iconSource,
+    '-vf',
+    'scale=256:256:flags=lanczos',
+    '-frames:v',
+    '1',
+    iconPath,
+  ])
+  console.log(`[prepare] Generated ${iconPath} from images/icon.png`)
 }
 
 main().catch((err) => {
