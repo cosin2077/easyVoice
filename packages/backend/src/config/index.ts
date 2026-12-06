@@ -11,9 +11,13 @@ export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
 }
 
-export const AUDIO_DIR = join(__dirname, '..', '..', 'audio')
+export const AUDIO_DIR = process.env.AUDIO_DIR
+  ? resolve(process.env.AUDIO_DIR)
+  : join(__dirname, '..', '..', 'audio')
 export const AUDIO_CACHE_DIR = join(AUDIO_DIR, '.cache')
-export const PUBLIC_DIR = join(__dirname, '..', '..', 'public')
+export const PUBLIC_DIR = process.env.PUBLIC_DIR
+  ? resolve(process.env.PUBLIC_DIR)
+  : join(__dirname, '..', '..', 'public')
 export const ALLOWED_EXTENSIONS = new Set(['.mp3', '.wav', '.ogg', '.flac', '.srt'])
 
 export const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL
@@ -28,6 +32,7 @@ export const RATE_LIMIT = parseInt(process.env.RATE_LIMIT || '0') || 1e6
 export const EDGE_API_LIMIT = parseInt(process.env.EDGE_API_LIMIT || '3') || 3
 
 export const PORT = parseInt(process.env.PORT || '3000') || 3000
+export const HOST = process.env.HOST || '0.0.0.0'
 
 export const REGISTER_OPENAI_TTS = process.env.REGISTER_OPENAI_TTS || false
 

@@ -1,5 +1,6 @@
 import { createApp } from './app'
-import { AUDIO_DIR, PUBLIC_DIR, RATE_LIMIT, RATE_LIMIT_WINDOW, PORT } from './config'
+import { AUDIO_DIR, PUBLIC_DIR, RATE_LIMIT, RATE_LIMIT_WINDOW, PORT, HOST } from './config'
+import { initApp } from './initApp'
 import { ttsPluginManager } from './tts/pluginManager'
 import { logger } from './utils/logger'
 
@@ -19,7 +20,8 @@ const app = createApp({
   publicDir: PUBLIC_DIR,
 })
 
-app.listen(PORT, async () => {
+app.listen(PORT, HOST, async () => {
+  await initApp()
   await ttsPluginManager.initializeEngines()
-  console.log(`Server running on port ${PORT}`)
+  console.log(`Server running on ${HOST}:${PORT}`)
 })

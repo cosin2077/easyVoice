@@ -13,6 +13,11 @@ import {
 } from '../utils/subtitle'
 import { mp3DurationMs } from '../utils/mp3'
 
+// Desktop builds ship ffmpeg outside node_modules and pass its path via env.
+if (process.env.FFMPEG_PATH) {
+  ffmpeg.setFfmpegPath(process.env.FFMPEG_PATH)
+}
+
 /** Per-segment subtitle json path inside a job's temp dir (index is 0-based). */
 export function segmentSubtitlePath(tmpDir: string, index: number): string {
   return path.resolve(tmpDir, `seg-${String(index).padStart(4, '0')}.json`)
