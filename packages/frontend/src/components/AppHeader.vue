@@ -62,7 +62,7 @@ import { useRoute } from 'vue-router'
 import { Github, Menu, X, ExternalLink, Settings } from 'lucide-vue-next'
 import SettingsDialog from '@/components/SettingsDialog.vue'
 
-const repo = 'https://github.com/cosin2077/easyVoice'
+const repo = 'https://github.com/DonaldTrump-coder/easyVoice-Desktop'
 const links = [
   { to: '/', label: '首页' },
   { to: '/generate', label: '生成语音' },

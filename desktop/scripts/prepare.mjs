@@ -184,20 +184,32 @@ function renderDib(ffmpeg, src, size) {
   for (let y = 0; y < size; y += 1) {
     raw.copy(xor, y * size * 4, (size - 1 - y) * size * 4, (size - y) * size * 4)
   }
+  // AND mask: 1 = transparent. Without it legacy shell paths paint the
+  // transparent corners black even though the XOR bitmap carries alpha.
   const and = Buffer.alloc(maskBytes)
+  for (let y = 0; y < size; y += 1) {
+    const srcRow = (size - 1 - y) * size * 4
+    for (let x = 0; x < size; x += 1) {
+      if (raw[srcRow + x * 4 + 3] === 0) {
+        and[y * maskRow + (x >> 3)] |= 0x80 >> (x & 7)
+      }
+    }
+  }
   return Buffer.concat([header, xor, and])
 }
 
 function generateSidebar(ffmpeg, src, dest) {
   // NSIS welcome-page sidebar is 164x314; center the app icon on the brand color.
+  // The transparent corners have to be composited onto that color first: NSIS
+  // ignores the alpha channel, so a padded RGBA bitmap would show black corners.
   execFileSync(ffmpeg, [
     '-y',
-    '-i',
-    src,
-    '-vf',
-    'scale=132:132:flags=lanczos,pad=164:314:16:91:color=0x0F172A',
-    '-frames:v',
-    '1',
+    '-i', src,
+    '-f', 'lavfi', '-i', 'color=c=0x0F172A:s=164x314',
+    '-filter_complex',
+    '[0:v]scale=132:132:flags=lanczos,format=rgba[icon];[1:v][icon]overlay=16:91:format=auto,format=rgb24[out]',
+    '-map', '[out]',
+    '-frames:v', '1',
     dest,
   ], { stdio: 'ignore' })
 }

@@ -62,7 +62,7 @@ const goToHome = () => {
 };
 
 const goToGitHub = () => {
-  window.open("https://github.com/cosin2077/easyVoice", "_blank");
+  window.open("https://github.com/DonaldTrump-coder/easyVoice-Desktop", "_blank");
 };
 </script>
 
