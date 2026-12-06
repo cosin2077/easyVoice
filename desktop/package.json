@@ -1,7 +1,7 @@
 {
   "name": "easyvoice-desktop",
   "productName": "EasyVoice",
-  "version": "0.0.24",
+  "version": "0.0.27",
   "private": true,
   "description": "EasyVoice desktop client (Electron shell around the local Express server)",
   "author": "EasyVoice",
@@ -63,7 +63,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "EasyVoice",
-      "artifactName": "EasyVoice-Setup-${version}.${ext}"
+      "artifactName": "EasyVoice-Setup-${version}.${ext}",
+      "installerIcon": "build/installerIcon.ico",
+      "uninstallerIcon": "build/uninstallerIcon.ico",
+      "installerHeaderIcon": "build/installerHeaderIcon.ico",
+      "installerSidebar": "build/installerSidebar.bmp"
     }
   }
 }

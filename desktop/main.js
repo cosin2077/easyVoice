@@ -183,10 +183,35 @@ function downloadFile(url, dest, onProgress) {
 }
 
 function launchInstaller(installerPath) {
-  // The installer must wait for this process to release the running exe.
+  // The installer needs this process gone before it can replace files, so it is
+  // started from a detached script that waits, shows the normal install UI and
+  // cleans up the downloaded package afterwards.
   const installDir = path.dirname(process.execPath)
-  const command = `ping -n 3 127.0.0.1 >nul & "${installerPath}" /S /D=${installDir}`
-  const child = spawn('cmd.exe', ['/d', '/s', '/c', command], {
+  const exePath = path.join(installDir, 'EasyVoice.exe')
+  const logPath = path.join(DATA_DIR, 'update.log')
+  const script = path.join(UPDATE_DIR, 'apply-update.cmd')
+  fs.mkdirSync(UPDATE_DIR, { recursive: true })
+  try {
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] launching ${installerPath}\r\n`)
+  } catch {
+    // logging is best effort
+  }
+  const lines = [
+    '@echo off',
+    `echo [%time%] launcher started >> "${logPath}"`,
+    'ping -n 5 127.0.0.1 >nul',
+    'taskkill /f /im EasyVoice.exe >nul 2>&1',
+    `echo [%time%] running installer >> "${logPath}"`,
+    `"${installerPath}" /D=${installDir}`,
+    `echo [%time%] installer exit %errorlevel% >> "${logPath}"`,
+    'ping -n 3 127.0.0.1 >nul',
+    `del /f /q "${installerPath}"`,
+    'tasklist /fi "imagename eq EasyVoice.exe" | find /i "EasyVoice.exe" >nul',
+    `if errorlevel 1 if exist "${exePath}" start "" "${exePath}"`,
+    '(goto) 2>nul & del /f /q "%~f0"',
+  ]
+  fs.writeFileSync(script, lines.join('\r\n'))
+  const child = spawn('cmd.exe', ['/d', '/s', '/c', script], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -194,6 +219,21 @@ function launchInstaller(installerPath) {
   child.unref()
   quitting = true
   setTimeout(() => app.quit(), 600)
+}
+
+function cleanUpdateDir() {
+  try {
+    if (!fs.existsSync(UPDATE_DIR)) return
+    for (const entry of fs.readdirSync(UPDATE_DIR)) {
+      try {
+        fs.rmSync(path.join(UPDATE_DIR, entry), { recursive: true, force: true })
+      } catch {
+        // ignore leftovers that are still locked
+      }
+    }
+  } catch {
+    // best effort
+  }
 }
 
 async function installUpdate(version) {
@@ -210,12 +250,11 @@ async function installUpdate(version) {
 
   updateDownloading = true
   fs.mkdirSync(UPDATE_DIR, { recursive: true })
-  for (const entry of fs.readdirSync(UPDATE_DIR)) {
-    try {
-      fs.rmSync(path.join(UPDATE_DIR, entry), { recursive: true, force: true })
-    } catch {
-      // ignore leftovers that are still locked
-    }
+  cleanUpdateDir()
+  try {
+    fs.writeFileSync(path.join(DATA_DIR, 'update.log'), '')
+  } catch {
+    // logging is best effort
   }
 
   const dest = path.join(UPDATE_DIR, latestUpdate.assetName.replace(/[^\w.-]/g, '_'))
@@ -404,6 +443,7 @@ async function bootstrap() {
         '请把 EasyVoice 安装到当前用户有写权限的目录（不要选 Program Files），或右键以管理员身份运行。'
     )
   }
+  cleanUpdateDir()
 
   const userEnv = readUserEnv()
   backendPort = userEnv.PORT ? Number(userEnv.PORT) : await getFreePort()

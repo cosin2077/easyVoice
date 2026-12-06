@@ -113,6 +113,68 @@ async function main() {
     iconPath,
   ])
   console.log(`[prepare] Generated ${iconPath} from images/icon.png`)
+
+  generateIco(ffmpegSource, iconSource, buildDir)
+  generateSidebar(ffmpegSource, iconSource, path.join(buildDir, 'installerSidebar.bmp'))
+  console.log('[prepare] Generated installer icon resources (ico + sidebar)')
+}
+
+const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
+
+function generateIco(ffmpeg, src, buildDir) {
+  const pngEntries = ICO_SIZES.map((size) => {
+    const png = path.join(buildDir, `.icon-${size}.png`)
+    execFileSync(ffmpeg, [
+      '-y',
+      '-i',
+      src,
+      '-vf',
+      `scale=${size}:${size}:flags=lanczos`,
+      '-frames:v',
+      '1',
+      png,
+    ], { stdio: 'ignore' })
+    const data = fs.readFileSync(png)
+    fs.rmSync(png, { force: true })
+    return { size, data }
+  })
+
+  const header = Buffer.alloc(6)
+  header.writeUInt16LE(0, 0)
+  header.writeUInt16LE(1, 2)
+  header.writeUInt16LE(pngEntries.length, 4)
+  const dirSize = 16 * pngEntries.length
+  let offset = 6 + dirSize
+  const dir = []
+  for (const { size, data } of pngEntries) {
+    const entry = Buffer.alloc(16)
+    entry.writeUInt8(size >= 256 ? 0 : size, 0)
+    entry.writeUInt8(size >= 256 ? 0 : size, 1)
+    entry.writeUInt16LE(1, 4)
+    entry.writeUInt16LE(32, 6)
+    entry.writeUInt32LE(data.length, 8)
+    entry.writeUInt32LE(offset, 12)
+    offset += data.length
+    dir.push(entry)
+  }
+  const ico = Buffer.concat([header, ...dir, ...pngEntries.map((e) => e.data)])
+  for (const name of ['icon.ico', 'installerIcon.ico', 'uninstallerIcon.ico', 'installerHeaderIcon.ico']) {
+    fs.writeFileSync(path.join(buildDir, name), ico)
+  }
+}
+
+function generateSidebar(ffmpeg, src, dest) {
+  // NSIS welcome-page sidebar is 164x314; center the app icon on the brand color.
+  execFileSync(ffmpeg, [
+    '-y',
+    '-i',
+    src,
+    '-vf',
+    'scale=132:132:flags=lanczos,pad=164:314:16:91:color=0x0F172A',
+    '-frames:v',
+    '1',
+    dest,
+  ], { stdio: 'ignore' })
 }
 
 main().catch((err) => {
