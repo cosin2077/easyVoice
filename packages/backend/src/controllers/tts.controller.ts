@@ -4,6 +4,7 @@ import { logger } from '../utils/logger'
 import path from 'path'
 import fs from 'fs/promises'
 import { ALLOWED_EXTENSIONS, AUDIO_DIR } from '../config'
+import audioCacheInstance from '../services/audioCache.service'
 import { EdgeSchema } from '../schema/generate'
 import taskManager, { publicTask } from '../utils/taskManager'
 function formatBody(body: EdgeSchema & { openaiBaseUrl?: string; openaiKey?: string; openaiModel?: string }) {
@@ -166,6 +167,98 @@ export async function downloadAudio(req: Request, res: Response): Promise<void> 
       error: 'Failed to download file',
       message: errorMessage,
     })
+  }
+}
+
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.ogg', '.flac'])
+
+/** Resolve a library file name to an absolute path, rejecting anything outside AUDIO_DIR. */
+function resolveLibraryFile(fileName: unknown): string {
+  if (typeof fileName !== 'string' || !fileName || fileName !== path.basename(fileName)) {
+    throw new Error('Invalid file name')
+  }
+  if (!AUDIO_EXTENSIONS.has(path.extname(fileName).toLowerCase())) {
+    throw new Error('Invalid file type')
+  }
+  const audioRoot = path.resolve(AUDIO_DIR)
+  const filePath = path.resolve(audioRoot, fileName)
+  if (!filePath.startsWith(audioRoot + path.sep)) {
+    throw new Error('Invalid file name')
+  }
+  return filePath
+}
+
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await fs.access(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Every generated audio file on disk, newest first — the library survives restarts. */
+export async function listAudioLibrary(_req: Request, res: Response): Promise<void> {
+  try {
+    const entries = await fs.readdir(AUDIO_DIR, { withFileTypes: true })
+    const files = entries.filter(
+      (entry) =>
+        entry.isFile() &&
+        !entry.name.startsWith('.') &&
+        AUDIO_EXTENSIONS.has(path.extname(entry.name).toLowerCase())
+    )
+    const items = await Promise.all(
+      files.map(async (entry) => {
+        const filePath = path.resolve(AUDIO_DIR, entry.name)
+        try {
+          const stat = await fs.stat(filePath)
+          const srtName = `${path.basename(entry.name, path.extname(entry.name))}.srt`
+          return {
+            file: entry.name,
+            size: stat.size,
+            createdAt: stat.mtime.toISOString(),
+            srt: (await pathExists(path.resolve(AUDIO_DIR, srtName))) ? srtName : '',
+          }
+        } catch {
+          return null
+        }
+      })
+    )
+    const data = items
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    res.json({ success: true, code: 200, data })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    logger.error(`List audio library failed: ${message}`)
+    res.status(500).json({ success: false, code: 500, message })
+  }
+}
+
+export async function deleteAudioLibraryItem(req: Request, res: Response): Promise<void> {
+  const fileName = req.params.file
+  try {
+    const filePath = resolveLibraryFile(fileName)
+    if (!(await pathExists(filePath))) {
+      res.status(404).json({ success: false, code: 404, message: '文件不存在或已被删除' })
+      return
+    }
+
+    await fs.unlink(filePath)
+    // Sidecars and leftover segment folders produced alongside this audio.
+    const base = filePath.slice(0, filePath.length - path.extname(filePath).length)
+    for (const target of [`${filePath}.json`, `${base}.srt`, base, `${filePath}_tmp`]) {
+      await fs.rm(target, { recursive: true, force: true }).catch(() => {})
+    }
+    await audioCacheInstance.invalidateByAudio(filePath)
+
+    logger.info(`Deleted audio file: ${fileName}`)
+    res.json({ success: true, code: 200, data: { file: fileName } })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    logger.error(`Delete audio file failed for ${fileName}: ${message}`)
+    const statusCode = message.includes('Invalid') ? 400 : 500
+    res.status(statusCode).json({ success: false, code: statusCode, message })
   }
 }
 

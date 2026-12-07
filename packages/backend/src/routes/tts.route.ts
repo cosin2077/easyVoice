@@ -6,6 +6,8 @@ import {
   createTask,
   getTask,
   getTaskStats,
+  listAudioLibrary,
+  deleteAudioLibraryItem,
 } from '../controllers/tts.controller'
 import { pickSchema } from '../controllers/pick.controller'
 import { ttsPluginManager } from '../tts/pluginManager'
@@ -48,6 +50,8 @@ router.get('/voiceList', getVoiceList)
 router.get('/task/stats', getTaskStats)
 router.get('/task/:id', getTask)
 router.get('/download/:file', downloadAudio)
+router.get('/audio', listAudioLibrary)
+router.delete('/audio/:file', deleteAudioLibraryItem)
 
 router.post('/create', pickSchema, createTask)
 router.post('/createStream', pickSchema, createTaskStream)

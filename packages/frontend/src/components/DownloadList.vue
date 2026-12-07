@@ -1,23 +1,26 @@
 <template>
-  <div v-if="store.audioList && store.audioList.length > 0" class="download-area">
-    <!-- 下载列表标题 -->
+  <div class="download-area">
+    <!-- 音频管理标题 -->
     <div class="download-header">
-      <span class="header-title">下载列表 ({{ store.audioList.length }})</span>
-      <span class="header-tip">刷新页面会清空列表，请先下载需要的文件</span>
+      <span class="header-title">音频管理 ({{ items.length }})</span>
+      <span class="header-tip">所有生成的音频都保存在本机，重启软件后仍会出现在这里</span>
     </div>
 
-    <!-- 下载列表容器 -->
-    <el-scrollbar class="download-list">
-      <div
-        v-for="(item, index) in store.audioList"
-        :key="index"
-        class="download-item"
-        :class="{ downloading: item.isDownloading }"
-      >
+    <!-- 列表状态 -->
+    <div v-if="loading && items.length === 0" class="list-state">正在加载…</div>
+    <div v-else-if="items.length === 0" class="list-state">
+      还没有生成过音频。生成成功后会自动出现在这里。
+    </div>
+
+    <!-- 音频列表 -->
+    <el-scrollbar v-else class="download-list">
+      <div v-for="item in items" :key="item.file" class="download-item">
         <!-- 文件信息 -->
         <div class="file-info">
-          <span class="filename" :title="item.file">{{ displayName(item) }}</span>
-          <span class="file-size">{{ formatFileSize(item.size || 0) }}</span>
+          <span class="filename" :title="item.file">{{ displayName(item.file) }}</span>
+          <span class="file-meta">
+            {{ formatDate(item.createdAt) }} · {{ formatFileSize(item.size) }}
+          </span>
         </div>
 
         <!-- 操作区域 -->
@@ -25,170 +28,250 @@
           <el-button
             class="ev-ghost play-button"
             size="small"
-            @click="playAudio(item, index)"
-            :icon="item.isPlaying ? VideoPause : VideoPlay"
+            :icon="isPlaying(item) ? VideoPause : VideoPlay"
+            @click="togglePlay(item)"
           >
-            <transition name="text-fade" mode="out-in">
-              <span :key="item.isPlaying ? 'playing' : 'play'">
-                {{ item.isPlaying ? '暂停' : '播放' }}
-              </span>
-            </transition>
+            {{ isPlaying(item) ? '暂停' : '播放' }}
           </el-button>
-          <el-button
-            class="ev-ghost"
-            size="small"
-            @click="downloadAudio(item, index)"
-            :disabled="item.isDownloading"
-            :loading="item.isDownloading"
-            :icon="Service"
-          >
-            {{ item.isDownloading ? '下载中' : 'MP3' }}
+          <el-button class="ev-ghost" size="small" :icon="Service" @click="downloadAudio(item)">
+            MP3
           </el-button>
           <el-button
             v-if="item.srt"
             class="ev-ghost"
             size="small"
-            @click="downloadSrt(item, index)"
-            :disabled="item.isSrtLoading"
-            :loading="item.isSrtLoading"
             :icon="ChatLineSquare"
+            @click="downloadSrt(item)"
           >
-            {{ item.isSrtLoading ? '下载中' : '字幕 SRT' }}
+            字幕 SRT
           </el-button>
-          <el-tooltip content="删除" placement="top" :disabled="item.isDownloading" effect="dark">
+          <el-button
+            v-if="isDesktop"
+            class="ev-ghost"
+            size="small"
+            :icon="FolderOpened"
+            @click="reveal(item)"
+          >
+            文件位置
+          </el-button>
+          <el-tooltip content="删除" placement="top" effect="dark">
             <el-button
               class="delete-btn"
               text
               circle
               size="small"
               aria-label="删除"
-              :disabled="item.isDownloading"
-              @click="removeDownloadItem(item)"
+              :loading="deletingFile === item.file"
+              :disabled="deletingFile === item.file"
+              @click="removeItem(item)"
             >
-              <el-icon><CircleCloseFilled /></el-icon>
+              <el-icon v-if="deletingFile !== item.file"><CircleCloseFilled /></el-icon>
             </el-button>
           </el-tooltip>
         </div>
       </div>
     </el-scrollbar>
 
+    <audio
+      ref="player"
+      class="library-player"
+      @play="playing = true"
+      @pause="playing = false"
+      @ended="handleEnded"
+    ></audio>
+
     <!-- 批量操作 -->
     <div class="batch-actions">
-      <el-button class="ev-ghost" size="small" @click="downloadAll">
-        <el-icon><Download /></el-icon>
-        全部下载
+      <el-button v-if="isDesktop" class="ev-ghost" size="small" @click="openFolder">
+        <el-icon><FolderOpened /></el-icon>
+        打开音频目录
       </el-button>
-      <el-button class="ev-danger-text" text size="small" @click="clearAll">
-        <el-icon><Delete /></el-icon>
-        清空列表
+      <el-button v-if="isDesktop" class="ev-ghost" size="small" @click="openDownloadFolder">
+        <el-icon><Download /></el-icon>
+        打开下载目录
+      </el-button>
+      <el-button class="ev-ghost" size="small" :loading="loading" @click="refresh">
+        <el-icon><Refresh /></el-icon>
+        刷新
       </el-button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { downloadFile } from '@/api/tts'
-import { useGenerationStore } from '@/stores/generation'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { watch } from 'vue'
 import {
-  Download,
+  ChatLineSquare,
   CircleCloseFilled,
-  Delete,
+  Download,
+  FolderOpened,
+  Refresh,
+  Service,
   VideoPause,
   VideoPlay,
-  ChatLineSquare,
-  Service,
 } from '@element-plus/icons-vue'
-import { useAudio } from '@/utils/index'
-import type { Audio } from '../stores/generation'
-
+import {
+  audioSourceUrl,
+  deleteAudioLibraryItem,
+  downloadFile,
+  listAudioLibrary,
+  type AudioLibraryItem,
+} from '@/api/tts'
 import { friendlyDownloadLabel } from '@/utils/format'
-const displayName = (item: any) =>
-  friendlyDownloadLabel(item.file || item.name, item.name || item.id)
+import { useGenerationStore } from '@/stores/generation'
+import { useAudioConfigStore } from '@/stores/audioConfig'
+
 const store = useGenerationStore()
+const configStore = useAudioConfigStore()
+const items = ref<AudioLibraryItem[]>([])
+const loading = ref(false)
+const deletingFile = ref('')
+const playingFile = ref('')
+const playing = ref(false)
+const player = ref<HTMLAudioElement>()
+const isDesktop = !!window.easyvoiceDesktop?.revealAudio
 
-const playAudio = async (item: Audio, _: number) => {
-  const audio = useAudio(item.audio)
-  if (audio.isPlaying.value) {
-    audio.pause()
-    item.isPlaying = false
-  } else {
-    try {
-      await audio.play()
-      item.isPlaying = true
-    } catch (err) {
-      if (err instanceof Error && err.name === 'NotSupportedError') {
-        // 处理不支持的场景
-        ElMessage.error('糟糕！音频可能丢失了!')
-      }
-      console.log(`audio.play error`, (err as Error).message)
-    }
-  }
-  watch(audio.isPlaying, (isPlaying) => {
-    if (isPlaying === false) {
-      item.isPlaying = false
-    }
-  })
-}
-const commonDownload = (
-  item: Audio,
-  file: string,
-  title: string,
-  loadingProp: keyof Pick<Audio, 'isSrtLoading' | 'isDownloading'>
-) => {
+const displayName = (file: string) => friendlyDownloadLabel(file)
+const isPlaying = (item: AudioLibraryItem) => playingFile.value === item.file && playing.value
+
+const audioFileFromUrl = (url: string) => {
+  if (!url) return ''
   try {
-    item[loadingProp] = true
-    const url = file.startsWith('blob') ? file : downloadFile(file)
-    const link = document.createElement('a')
-    link.target = '_blank'
-    link.href = url
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    ElMessage.success(`下载${title}成功！`)
-  } catch (err) {
-    console.log(`commonDownload error: ${file}`, (err as Error).message)
-  } finally {
-    setTimeout(() => {
-      item[loadingProp] = false
-    }, 200)
+    const { pathname } = new URL(url, window.location.origin)
+    return decodeURIComponent(pathname.split('/').pop() || '')
+  } catch {
+    return ''
   }
 }
-function downloadByBlobs(blobs: Blob[], name: string) {
-  const mimeType = 'audio/mpeg'
-  const audioBlob = new Blob(blobs, { type: mimeType })
-  const url = URL.createObjectURL(audioBlob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name?.endsWith('.mp3') ? name : `${name}.mp3`
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
-}
-const downloadAudio = (item: Audio, _: number) => {
-  if (item.blobs) return downloadByBlobs(item.blobs, item.name || 'audio')
-  if (!item.file) return
-  commonDownload(item, item.file, '音频', 'isDownloading')
-}
-const downloadSrt = (item: Audio, _: number) => {
-  if (!item.srt) return
-  commonDownload(item, item.srt, '字幕', 'isSrtLoading')
+
+// The preview player shares the same on-disk files; when the previewed file is
+// gone, clear the saved URL so it does not try to play a deleted file.
+const reconcilePreview = (list: AudioLibraryItem[]) => {
+  const previewFile = audioFileFromUrl(configStore.audioConfig.previewAudioUrl)
+  if (!previewFile) return
+  const exists = list.some((item) => item.file.toLowerCase() === previewFile.toLowerCase())
+  if (!exists) configStore.updateConfig('previewAudioUrl', '')
 }
 
-const removeDownloadItem = (item: Audio) => {
-  if (item.isDownloading) return
-  // 确认删除操作
-  ElMessageBox.confirm('确定删除该下载项吗？', '提示', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning',
-  }).then(() => {
-    const newList = store.audioList.filter((audio) => audio !== item)
-    store.updateAudioList(newList)
+const refresh = async () => {
+  loading.value = true
+  try {
+    const list = await listAudioLibrary()
+    items.value = list
+    reconcilePreview(list)
+  } catch (err) {
+    console.warn('load audio library failed', err)
+  } finally {
+    loading.value = false
+  }
+}
+
+// A fresh generation appends to the store; the file may land on disk a beat later
+// (the streaming writer flushes in parallel), so refresh again shortly after.
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+const scheduleRefresh = () => {
+  refresh()
+  clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(refresh, 800)
+}
+watch(() => store.audioList.length, scheduleRefresh)
+
+const togglePlay = async (item: AudioLibraryItem) => {
+  const el = player.value
+  if (!el) return
+  if (playingFile.value === item.file) {
+    if (el.paused) {
+      try {
+        await el.play()
+      } catch {
+        ElMessage.error('播放失败，文件可能已被移动或删除')
+      }
+    } else {
+      el.pause()
+    }
+    return
+  }
+  el.pause()
+  el.src = audioSourceUrl(item.file)
+  playingFile.value = item.file
+  try {
+    await el.play()
+  } catch {
+    playingFile.value = ''
+    ElMessage.error('播放失败，文件可能已被移动或删除')
+  }
+}
+
+const handleEnded = () => {
+  playing.value = false
+}
+
+const triggerDownload = (file: string) => {
+  const link = document.createElement('a')
+  link.target = '_blank'
+  link.href = downloadFile(file)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+const downloadAudio = (item: AudioLibraryItem) => triggerDownload(item.file)
+const downloadSrt = (item: AudioLibraryItem) => {
+  if (item.srt) triggerDownload(item.srt)
+}
+
+const reveal = async (item: AudioLibraryItem) => {
+  const result = await window.easyvoiceDesktop?.revealAudio(item.file)
+  if (result && !result.ok) ElMessage.error(result.message || '打开文件位置失败')
+}
+const openFolder = () => {
+  window.easyvoiceDesktop?.openAudioDir()
+}
+const openDownloadFolder = () => {
+  window.easyvoiceDesktop?.openDownloadDir()
+}
+
+const removeItem = async (item: AudioLibraryItem) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除「${displayName(item.file)}」吗？音频和字幕文件会从本机永久删除。`,
+      '删除音频',
+      {
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        type: 'warning',
+        confirmButtonClass: 'el-button--danger',
+      }
+    )
+  } catch {
+    return
+  }
+  deletingFile.value = item.file
+  try {
+    await deleteAudioLibraryItem(item.file)
+    if (playingFile.value === item.file) {
+      player.value?.pause()
+      playingFile.value = ''
+    }
+    const previewFile = audioFileFromUrl(configStore.audioConfig.previewAudioUrl)
+    if (previewFile && previewFile.toLowerCase() === item.file.toLowerCase()) {
+      configStore.updateConfig('previewAudioUrl', '')
+    }
+    store.updateAudioList(store.audioList.filter((audio) => audio.file !== item.file))
     ElMessage.success('已删除')
-  })
+    await refresh()
+  } catch (err) {
+    ElMessage.error((err as Error).message || '删除失败')
+  } finally {
+    deletingFile.value = ''
+  }
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const formatDate = (iso: string) => {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 const formatFileSize = (bytes: number) => {
@@ -200,24 +283,11 @@ const formatFileSize = (bytes: number) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
 }
 
-const downloadAll = () => {
-  store.audioList.forEach((item, index) => {
-    if (!item.isDownloading) {
-      downloadAudio(item, index)
-    }
-  })
-}
-
-const clearAll = () => {
-  ElMessageBox.confirm('确定清空下载列表吗？', '提示', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning',
-  }).then(() => {
-    store.updateAudioList([])
-    ElMessage.success('已清空')
-  })
-}
+onMounted(refresh)
+onBeforeUnmount(() => {
+  clearTimeout(refreshTimer)
+  player.value?.pause()
+})
 </script>
 
 <style scoped lang="less">
@@ -247,6 +317,13 @@ const clearAll = () => {
   color: var(--ev-muted);
 }
 
+.list-state {
+  padding: 28px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ev-muted);
+}
+
 .download-list {
   max-height: 320px;
   margin: 8px 0;
@@ -266,16 +343,13 @@ const clearAll = () => {
     background: #f6f6f8;
   }
 }
-.download-item.downloading {
-  background: #f4f4f6;
-}
 
 .file-info {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 2px;
 }
 .filename {
   min-width: 0;
@@ -285,15 +359,17 @@ const clearAll = () => {
   font-size: 14px;
   color: var(--ev-text);
 }
-.file-size {
-  flex-shrink: 0;
+.file-meta {
   font-size: 12px;
   color: #909399;
+  font-variant-numeric: tabular-nums;
 }
 
 .actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   flex: none;
 }
@@ -310,6 +386,10 @@ const clearAll = () => {
   font-size: 18px;
 }
 
+.library-player {
+  display: none;
+}
+
 .batch-actions {
   display: flex;
   justify-content: flex-end;
@@ -321,7 +401,7 @@ const clearAll = () => {
   margin: 0;
 }
 
-/* Phone: name on its own line, actions share the row below. */
+/* Phone: name on its own line, actions share the row(s) below. */
 @media @bp-phone {
   .download-area {
     padding: 14px 12px;
@@ -339,15 +419,12 @@ const clearAll = () => {
   .download-item + .download-item {
     border-top: 1px solid #f2f2f4;
   }
-  .file-info {
-    justify-content: space-between;
-  }
   .actions {
     width: 100%;
     gap: 6px;
+    justify-content: flex-start;
   }
   .actions > .el-button:not(.delete-btn) {
-    flex: 1 1 auto;
     padding-left: 8px;
     padding-right: 8px;
   }
@@ -360,16 +437,5 @@ const clearAll = () => {
   .batch-actions .el-button {
     flex: 1;
   }
-}
-
-/* 文字切换动画 */
-.text-fade-enter-active,
-.text-fade-leave-active {
-  transition: all 0.2s ease;
-}
-.text-fade-enter-from,
-.text-fade-leave-to {
-  opacity: 0;
-  transform: translateY(5px);
 }
 </style>

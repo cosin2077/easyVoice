@@ -1,0 +1,76 @@
+{
+  "name": "easyvoice-desktop",
+  "productName": "EasyVoice",
+  "version": "0.0.35",
+  "private": true,
+  "description": "EasyVoice desktop client (Electron shell around the local Express server)",
+  "author": "EasyVoice",
+  "main": "main.js",
+  "scripts": {
+    "prepare:app": "node scripts/prepare.mjs",
+    "start": "node scripts/prepare.mjs && electron .",
+    "dist": "node scripts/prepare.mjs && electron-builder --win nsis",
+    "dist:dir": "node scripts/prepare.mjs && electron-builder --win dir"
+  },
+  "dependencies": {
+    "@node-rs/jieba": "^2.0.1",
+    "axios": "^1.8.3",
+    "connect-history-api-fallback": "^2.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "express-winston": "^4.2.0",
+    "fluent-ffmpeg": "^2.1.3",
+    "franc": "^6.2.0",
+    "helmet": "^8.1.0",
+    "https-proxy-agent": "^7.0.6",
+    "winston": "^3.17.0",
+    "ws": "^8.18.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "tech.ioplus.easyvoice",
+    "productName": "EasyVoice",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "build/icon.png",
+      "app/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "EasyVoice",
+      "artifactName": "EasyVoice-Setup-${version}.${ext}",
+      "installerIcon": "build/installerIcon.ico",
+      "uninstallerIcon": "build/uninstallerIcon.ico",
+      "installerHeaderIcon": "build/installerHeaderIcon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "include": "build/installer.nsh"
+    }
+  }
+}

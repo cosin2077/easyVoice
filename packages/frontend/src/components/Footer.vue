@@ -7,7 +7,7 @@
       <router-link class="footer-icon" to="/about"><Info :size="14" :stroke-width="1.75" /> 关于</router-link>
       <el-link
         class="footer-icon"
-        href="https://github.com/cosin2077/easyVoice/issues"
+        href="https://github.com/DonaldTrump-coder/easyVoice-Desktop/issues"
         target="_blank"
         ><Mail :size="14" :stroke-width="1.75" /> 联系</el-link
       >
@@ -15,7 +15,7 @@
     <p>
       如有任何问题或建议，欢迎通过
       <el-link
-        href="https://github.com/cosin2077/easyVoice/issues"
+        href="https://github.com/DonaldTrump-coder/easyVoice-Desktop/issues"
         target="_blank"
       >
         GitHub Issues

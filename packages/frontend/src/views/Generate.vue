@@ -214,7 +214,7 @@
               v-show="audioConfig.previewAudioUrl"
               controls="false"
               class="preview-audio"
-              :src="audioConfig.previewAudioUrl"
+              :src="audioConfig.previewAudioUrl || undefined"
             ></audio>
           </div>
         </el-card>
@@ -270,7 +270,7 @@
 <script setup lang="ts">
 import { AxiosError } from 'axios'
 import { Sparkles } from 'lucide-vue-next'
-import { ref, computed, onMounted, watch, onBeforeMount, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, watch, onBeforeUnmount, nextTick } from 'vue'
 import { GenerationRun, isAbortError } from '@/utils/generationRun'
 import { createStreamProgress, estimateSpeechSeconds } from '@/utils/streamProgress'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -644,7 +644,7 @@ const previewAudio = async () => {
       updateConfig('previewAudioUrl', data?.audio)
     }
     playSuccessSound()
-    setTimeout(audioPlayer?.value!.play)
+    setTimeout(() => audioPlayer.value?.play().catch(() => {}))
   } catch (error) {
     console.error('Preview failed:', error)
     commonErrorHandler(error)
@@ -652,6 +652,19 @@ const previewAudio = async () => {
     previewLoading.value = false
   }
 }
+
+// The audio library may delete the previewed file; stop the player when its URL is cleared.
+watch(
+  () => audioConfig.previewAudioUrl,
+  (url) => {
+    if (url) return
+    const el = audioPlayer.value
+    if (!el) return
+    el.pause()
+    el.removeAttribute('src')
+    el.load()
+  }
+)
 
 const handleGenerate = async () => {
   const { inputText } = audioConfig
@@ -825,35 +838,7 @@ const generateAudioTask = async () => {
     failRun(runId, error)
   }
 }
-const beforeUnloadHandler = async (event: BeforeUnloadEvent) => {
-  if (generationStore.audioList.length > 0) {
-    // 同步阻止关闭，显示浏览器默认提示
-    event.preventDefault()
-    event.returnValue = '操作将删除页面上的所有音频文件，请确认已经下载！'
-    return event.returnValue
-  }
-
-  if (generationStore.audioList.length > 0) {
-    try {
-      await ElMessageBox.confirm('操作将删除页面上的所有音频文件，请确认已经下载！', '操作提示', {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning',
-      })
-    } catch (error) {
-      console.log(`取消关闭页面`)
-      event.preventDefault()
-      event.returnValue = ''
-    }
-  }
-}
-
-// 组件挂载时添加事件监听
-onBeforeMount(() => {
-  window.addEventListener('beforeunload', beforeUnloadHandler)
-})
 onBeforeUnmount(() => {
-  window.removeEventListener('beforeunload', beforeUnloadHandler)
   clearInterval(elapsedTimer)
   processor.value?.stop?.()
 })

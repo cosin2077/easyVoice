@@ -3,6 +3,7 @@
 *.tmp
 **/node_modules/**
 **/dist/**
+.pnpm-store/**
 .env
 **/audio
 **analysis**
@@ -10,3 +11,9 @@ run.test.sh
 run.prod.sh
 **test**.sh
 scripts/docker-compose.yml
+desktop/app
+desktop/build/icon.png
+desktop/data
+desktop/release
+desktop/release-*
+desktop/vendor
